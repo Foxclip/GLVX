@@ -17,6 +17,7 @@
 #include <iostream>
 #include <numbers>
 #include <string>
+// std::swap / std::move in the cursor icon byte reorder (both platforms)
 #include <utility>
 #include <vector>
 
@@ -220,11 +221,15 @@ bool Application::loadCursorIcon(
     glvx::Cursor::Type type,
     std::vector<unsigned char>& out_pixels,
     int& out_width,
-    int& out_height
+    int& out_height,
+    int& out_hotspot_x,
+    int& out_hotspot_y
 ) {
     out_pixels.clear();
     out_width = 0;
     out_height = 0;
+    out_hotspot_x = 0;
+    out_hotspot_y = 0;
 
 #ifdef _WIN32
     // Loads the same Win32 system cursor resource the library uses for that
@@ -265,6 +270,8 @@ bool Application::loadCursorIcon(
     if (!GetIconInfo(h_cursor, &icon_info)) {
         return false;
     }
+    out_hotspot_x = static_cast<int>(icon_info.xHotspot);
+    out_hotspot_y = static_cast<int>(icon_info.yHotspot);
 
     // Monochrome cursors (IDC_IBEAM, IDC_CROSS) have no color bitmap, only a
     // 1bpp mask whose height is twice the cursor height: the top half holds
@@ -371,10 +378,12 @@ bool Application::loadCursorIcon(
     if (!image) {
         return false;
     }
+    out_hotspot_x = static_cast<int>(image->xhot);
+    out_hotspot_y = static_cast<int>(image->yhot);
 
     // XcursorPixel is ARGB32 in native byte order; on the little-endian
-    // targets of this port that is B,G,R,A per pixel in memory, so reorder
-    // to R,G,B,A like the Win32 DIB path above.
+    // targets of this port that is B,G,R,A per pixel in memory, so swap R and
+    // B like the Win32 DIB path above.
     const int width = static_cast<int>(image->width);
     const int height = static_cast<int>(image->height);
     out_pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
@@ -382,10 +391,11 @@ bool Application::loadCursorIcon(
     for (int y = 0; y < height; y++) {
         for (int x = 0; x < width; x++) {
             const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + x) * 4;
-            out_pixels[idx + 0] = src[idx + 2];
+            out_pixels[idx + 0] = src[idx + 0];
             out_pixels[idx + 1] = src[idx + 1];
-            out_pixels[idx + 2] = src[idx + 0];
+            out_pixels[idx + 2] = src[idx + 2];
             out_pixels[idx + 3] = src[idx + 3];
+            std::swap(out_pixels[idx + 0], out_pixels[idx + 2]);
         }
     }
     XcursorImageDestroy(image);
@@ -865,8 +875,21 @@ void Application::setupCursorRow() {
         std::vector<unsigned char> pixels;
         int icon_width = 0;
         int icon_height = 0;
-        if (loadCursorIcon(type, pixels, icon_width, icon_height)) {
+        int hotspot_x = 0;
+        int hotspot_y = 0;
+        if (loadCursorIcon(type, pixels, icon_width, icon_height, hotspot_x, hotspot_y)) {
             m_cursor_icons[i].create(icon_width, icon_height, pixels.data(), 4);
+#ifdef __linux__
+            // GLFW's X11 backend skips theme cursors when no theme is
+            // configured and has no font-cursor equivalent for the diagonal
+            // and not-allowed shapes, so build the hover cursor from the same
+            // icon pixels to keep it identical to what the tile displays.
+            m_cursor_types[i].loadFromPixels(
+                pixels.data(),
+                glvx::Vector2u(static_cast<unsigned>(icon_width), static_cast<unsigned>(icon_height)),
+                glvx::Vector2u(static_cast<unsigned>(hotspot_x), static_cast<unsigned>(hotspot_y))
+            );
+#endif
         }
 
         const float tile_x = CURSOR_ROW_X + display_index * (CURSOR_TILE_W + CURSOR_TILE_GAP);

@@ -183,7 +183,9 @@ private:
         glvx::Cursor::Type type,
         std::vector<unsigned char>& out_pixels,
         int& out_width,
-        int& out_height
+        int& out_height,
+        int& out_hotspot_x,
+        int& out_hotspot_y
     );
     static std::string cursorDisplayName(glvx::Cursor::Type type);
     void render();
