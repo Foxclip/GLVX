@@ -483,7 +483,7 @@ std::string Application::modifierNames(glvx::Modifier modifier) {
 }
 
 void Application::init(bool minimized) {
-    m_window.create(800, 670, "GLVX sandbox", 0, minimized);
+    m_window.create(800, 670, "GLVX sandbox", 0, minimized, false);
     m_view.setPosition(m_window.getCenter());
     m_font_normal.openFromFile("fonts/LiberationSans-Regular.ttf");
     m_font_subpixel.openFromFile("fonts/LiberationSans-Regular.ttf", true);
