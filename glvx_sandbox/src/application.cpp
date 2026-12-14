@@ -6,6 +6,12 @@
 #include <windows.h>
 #endif
 #include "application.h"
+#ifdef __linux__
+// The cursor showcase loads its icons from the X cursor theme (Linux port).
+// X11 headers (X.h via Xcursor.h) define macros such as None that clash with
+// glvx enum enumerators, so they must come after all glvx headers.
+#include <X11/Xcursor/Xcursor.h>
+#endif
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -312,6 +318,79 @@ bool Application::loadCursorIcon(
         out_height = height;
     }
     out_width = width;
+    return true;
+#elif defined(__linux__)
+    // Linux/X11: the icons come from the active X cursor theme. Each type has
+    // a primary and a fallback cursor name because themes alias the classic X
+    // names and the modern CSS names differently; the first one the theme
+    // provides wins. XcursorGetTheme returns NULL when neither XCURSOR_THEME
+    // nor the Xcursor.theme resource is set, and Xcursor then falls back to
+    // its built-in "default" theme, so passing NULL through is fine.
+    const char* primary_name = nullptr;
+    const char* fallback_name = nullptr;
+    switch (type) {
+        case glvx::Cursor::Type::Arrow:                  primary_name = "left_ptr";          fallback_name = "default";     break;
+        case glvx::Cursor::Type::ArrowWait:              primary_name = "left_ptr_watch";    fallback_name = "progress";    break;
+        case glvx::Cursor::Type::Wait:                   primary_name = "watch";             fallback_name = "progress";    break;
+        case glvx::Cursor::Type::Text:                   primary_name = "xterm";             fallback_name = "ibeam";       break;
+        case glvx::Cursor::Type::Hand:                   primary_name = "hand2";             fallback_name = "pointer";     break;
+        case glvx::Cursor::Type::SizeHorizontal:
+        case glvx::Cursor::Type::SizeLeft:
+        case glvx::Cursor::Type::SizeRight:              primary_name = "sb_h_double_arrow"; fallback_name = "ew-resize";   break;
+        case glvx::Cursor::Type::SizeVertical:
+        case glvx::Cursor::Type::SizeTop:
+        case glvx::Cursor::Type::SizeBottom:             primary_name = "sb_v_double_arrow"; fallback_name = "ns-resize";   break;
+        // The diagonals have no reliable classic name across themes, so the
+        // CSS name (canonical in the freedesktop cursor naming spec) stands alone.
+        case glvx::Cursor::Type::SizeTopLeftBottomRight:
+        case glvx::Cursor::Type::SizeTopLeft:
+        case glvx::Cursor::Type::SizeBottomRight:        primary_name = "nwse-resize";       fallback_name = nullptr;       break;
+        case glvx::Cursor::Type::SizeBottomLeftTopRight:
+        case glvx::Cursor::Type::SizeBottomLeft:
+        case glvx::Cursor::Type::SizeTopRight:           primary_name = "nesw-resize";       fallback_name = nullptr;       break;
+        case glvx::Cursor::Type::SizeAll:                primary_name = "fleur";             fallback_name = "all-scroll";  break;
+        case glvx::Cursor::Type::Cross:                  primary_name = "crosshair";         fallback_name = "cross";       break;
+        case glvx::Cursor::Type::Help:                   primary_name = "question_arrow";    fallback_name = "help";        break;
+        case glvx::Cursor::Type::NotAllowed:             primary_name = "pirate";            fallback_name = "not-allowed"; break;
+        case glvx::Cursor::Type::TypeCount:              break; // sentinel, not a real cursor type
+    }
+    if (!primary_name) {
+        return false;
+    }
+
+    Display* display = XOpenDisplay(nullptr);
+    if (!display) {
+        return false;
+    }
+    const char* theme = XcursorGetTheme(display);
+    XcursorImage* image = XcursorLibraryLoadImage(primary_name, theme, 0);
+    if (!image && fallback_name != nullptr) {
+        image = XcursorLibraryLoadImage(fallback_name, theme, 0);
+    }
+    XCloseDisplay(display);
+    if (!image) {
+        return false;
+    }
+
+    // XcursorPixel is ARGB32 in native byte order; on the little-endian
+    // targets of this port that is B,G,R,A per pixel in memory, so reorder
+    // to R,G,B,A like the Win32 DIB path above.
+    const int width = static_cast<int>(image->width);
+    const int height = static_cast<int>(image->height);
+    out_pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
+    const unsigned char* src = reinterpret_cast<const unsigned char*>(image->pixels);
+    for (int y = 0; y < height; y++) {
+        for (int x = 0; x < width; x++) {
+            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + x) * 4;
+            out_pixels[idx + 0] = src[idx + 2];
+            out_pixels[idx + 1] = src[idx + 1];
+            out_pixels[idx + 2] = src[idx + 0];
+            out_pixels[idx + 3] = src[idx + 3];
+        }
+    }
+    XcursorImageDestroy(image);
+    out_width = width;
+    out_height = height;
     return true;
 #else
     (void)type;
