@@ -239,7 +239,7 @@ bool Cursor::loadSystemPixels(
     const char* fallback_name = nullptr;
     switch (type) {
         case Type::Arrow:                  primary_name = "left_ptr";          fallback_name = "default";     break;
-        case Type::ArrowWait:              primary_name = "left_ptr_watch";    fallback_name = "progress";    break;
+        case Type::ArrowWait:              primary_name = "watch";             fallback_name = "progress";    break;
         case Type::Wait:                   primary_name = "watch";             fallback_name = "progress";    break;
         case Type::Text:                   primary_name = "xterm";             fallback_name = "ibeam";       break;
         case Type::Hand:                   primary_name = "hand2";             fallback_name = "pointer";     break;
