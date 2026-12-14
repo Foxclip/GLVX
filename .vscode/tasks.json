@@ -6,8 +6,10 @@
       "type": "shell",
       "command": "cmake",
       "args": [
-        "-S", ".",
-        "-B", "build",
+        "-S",
+        ".",
+        "-B",
+        "build",
         "-DGLVX_BUILD_TESTS=ON",
         "-DGLVX_BUILD_SANDBOX=ON"
       ],
@@ -21,58 +23,113 @@
       "label": "Build All Debug",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build", "--config", "Debug"],
+      "args": [
+        "--build",
+        "build",
+        "--config",
+        "Debug"
+      ],
       "group": {
         "kind": "build",
         "isDefault": true
       },
-      "problemMatcher": ["$msCompile"]
+      "problemMatcher": [
+        "$msCompile"
+      ]
     },
     {
       "label": "Build All Release",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build", "--config", "Release"],
+      "args": [
+        "--build",
+        "build",
+        "--config",
+        "Release"
+      ],
       "group": {
         "kind": "build",
         "isDefault": false
       },
-      "problemMatcher": ["$msCompile"]
+      "problemMatcher": [
+        "$msCompile"
+      ]
     },
     {
       "label": "Build Tests Debug",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build", "--config", "Debug", "--target", "glvx_tests"],
-      "problemMatcher": ["$msCompile"]
+      "args": [
+        "--build",
+        "build",
+        "--config",
+        "Debug",
+        "--target",
+        "glvx_tests"
+      ],
+      "problemMatcher": [
+        "$msCompile"
+      ]
     },
     {
       "label": "Build Tests Release",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build", "--config", "Release", "--target", "glvx_tests"],
-      "problemMatcher": ["$msCompile"]
+      "args": [
+        "--build",
+        "build",
+        "--config",
+        "Release",
+        "--target",
+        "glvx_tests"
+      ],
+      "problemMatcher": [
+        "$msCompile"
+      ]
     },
     {
       "label": "Build Sandbox Debug",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build", "--config", "Debug", "--target", "glvx_sandbox"],
-      "problemMatcher": ["$msCompile"]
+      "args": [
+        "--build",
+        "build",
+        "--config",
+        "Debug",
+        "--target",
+        "glvx_sandbox"
+      ],
+      "problemMatcher": [
+        "$msCompile"
+      ]
     },
     {
       "label": "Build Tests Linux",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build-linux", "--target", "glvx_tests"],
-      "problemMatcher": ["$gcc"]
+      "args": [
+        "--build",
+        "build",
+        "--target",
+        "glvx_tests"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
     },
     {
       "label": "Build Sandbox Linux",
       "type": "shell",
       "command": "cmake",
-      "args": ["--build", "build-linux", "--target", "glvx_sandbox"],
-      "problemMatcher": ["$gcc"]
+      "args": [
+        "--build",
+        "build",
+        "--target",
+        "glvx_sandbox"
+      ],
+      "problemMatcher": [
+        "$gcc"
+      ]
     }
   ]
 }
