@@ -6,34 +6,12 @@
 #include <windows.h>
 #endif
 #include "application.h"
-#ifdef __linux__
-// The cursor showcase loads its icons from the X cursor theme (Linux port).
-// X11 headers (X.h via Xcursor.h) define macros such as None that clash with
-// glvx enum enumerators, so they must come after all glvx headers.
-#include <X11/Xcursor/Xcursor.h>
-#endif
 #include <algorithm>
 #include <cmath>
 #include <iostream>
 #include <numbers>
 #include <string>
-// std::swap / std::move in the cursor icon byte reorder (both platforms)
-#include <utility>
 #include <vector>
-
-// The 3 special cursor types have no GLFW standard shape; the library falls
-// back to the arrow cursor for them on non-Windows. The sandbox hides them
-// there so the row only shows real, distinct cursors.
-static bool isGlfwStandardCursor(glvx::Cursor::Type type) {
-    switch (type) {
-    case glvx::Cursor::Type::ArrowWait:
-    case glvx::Cursor::Type::Wait:
-    case glvx::Cursor::Type::Help:
-        return false;
-    default:
-        return true;
-    }
-}
 
 static int transparentAlpha(int index) {
     int alpha = static_cast<int>(256 / pow(2, index));
@@ -181,233 +159,6 @@ static void setQuadUv(glvx::Rectangle& rect, float u0, float v0, float u1, float
     rect.getVertex(5).tex_coords = glvx::Vector2f(u1, v0);
 }
 
-#ifdef _WIN32
-// Reads a GDI bitmap into a top-down 32bpp buffer (B,G,R,A per pixel).
-// 1bpp bitmaps (cursor masks) come back with each bit replicated into all
-// four bytes, as GetDIBits documents for DIB_RGB_COLORS.
-static bool readBitmapTopDown32(
-    HBITMAP bitmap,
-    int& out_width,
-    int& out_height,
-    std::vector<unsigned char>& out_pixels
-) {
-    BITMAP info = {};
-    if (!GetObjectW(bitmap, sizeof(BITMAP), &info)) {
-        return false;
-    }
-    out_width = info.bmWidth;
-    out_height = info.bmHeight;
-    out_pixels.assign(
-        static_cast<std::size_t>(info.bmWidth) * static_cast<std::size_t>(info.bmHeight) * 4, 0
-    );
-    HDC dc = GetDC(NULL);
-    BITMAPINFO bitmap_info = {};
-    bitmap_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bitmap_info.bmiHeader.biWidth = info.bmWidth;
-    bitmap_info.bmiHeader.biHeight = -info.bmHeight; // top-down
-    bitmap_info.bmiHeader.biPlanes = 1;
-    bitmap_info.bmiHeader.biBitCount = 32;
-    bitmap_info.bmiHeader.biCompression = BI_RGB;
-    bool ok = GetDIBits(
-        dc, bitmap, 0, info.bmHeight,
-        out_pixels.data(), &bitmap_info, DIB_RGB_COLORS
-    ) > 0;
-    ReleaseDC(NULL, dc);
-    return ok;
-}
-#endif
-
-bool Application::loadCursorIcon(
-    glvx::Cursor::Type type,
-    std::vector<unsigned char>& out_pixels,
-    int& out_width,
-    int& out_height,
-    int& out_hotspot_x,
-    int& out_hotspot_y
-) {
-    out_pixels.clear();
-    out_width = 0;
-    out_height = 0;
-    out_hotspot_x = 0;
-    out_hotspot_y = 0;
-
-#ifdef _WIN32
-    // Loads the same Win32 system cursor resource the library uses for that
-    // type (see src/cursor.cpp), then copies its bitmap to RGBA, top-down.
-    // In the Windows SDK the IDC_* macros expand to MAKEINTRESOURCE (LPSTR),
-    // so cast back to the numeric id, as src/cursor.cpp does.
-    DWORD resource_id = 0;
-    switch (type) {
-        case glvx::Cursor::Type::Arrow:                    resource_id = (DWORD)(uintptr_t)IDC_ARROW; break;
-        case glvx::Cursor::Type::ArrowWait:                resource_id = (DWORD)(uintptr_t)IDC_APPSTARTING; break;
-        case glvx::Cursor::Type::Wait:                     resource_id = (DWORD)(uintptr_t)IDC_WAIT; break;
-        case glvx::Cursor::Type::Text:                     resource_id = (DWORD)(uintptr_t)IDC_IBEAM; break;
-        case glvx::Cursor::Type::Hand:                     resource_id = (DWORD)(uintptr_t)IDC_HAND; break;
-        case glvx::Cursor::Type::SizeHorizontal:
-        case glvx::Cursor::Type::SizeLeft:
-        case glvx::Cursor::Type::SizeRight:                resource_id = (DWORD)(uintptr_t)IDC_SIZEWE; break;
-        case glvx::Cursor::Type::SizeVertical:
-        case glvx::Cursor::Type::SizeTop:
-        case glvx::Cursor::Type::SizeBottom:               resource_id = (DWORD)(uintptr_t)IDC_SIZENS; break;
-        case glvx::Cursor::Type::SizeTopLeftBottomRight:
-        case glvx::Cursor::Type::SizeTopLeft:
-        case glvx::Cursor::Type::SizeBottomRight:          resource_id = (DWORD)(uintptr_t)IDC_SIZENWSE; break;
-        case glvx::Cursor::Type::SizeBottomLeftTopRight:
-        case glvx::Cursor::Type::SizeBottomLeft:
-        case glvx::Cursor::Type::SizeTopRight:             resource_id = (DWORD)(uintptr_t)IDC_SIZENESW; break;
-        case glvx::Cursor::Type::SizeAll:                  resource_id = (DWORD)(uintptr_t)IDC_SIZEALL; break;
-        case glvx::Cursor::Type::Cross:                    resource_id = (DWORD)(uintptr_t)IDC_CROSS; break;
-        case glvx::Cursor::Type::Help:                     resource_id = (DWORD)(uintptr_t)IDC_HELP; break;
-        case glvx::Cursor::Type::NotAllowed:               resource_id = (DWORD)(uintptr_t)IDC_NO; break;
-    }
-
-    HCURSOR h_cursor = (HCURSOR)LoadCursorW(NULL, (PCWSTR)(uintptr_t)resource_id);
-    if (!h_cursor) {
-        return false;
-    }
-
-    ICONINFO icon_info = {};
-    if (!GetIconInfo(h_cursor, &icon_info)) {
-        return false;
-    }
-    out_hotspot_x = static_cast<int>(icon_info.xHotspot);
-    out_hotspot_y = static_cast<int>(icon_info.yHotspot);
-
-    // Monochrome cursors (IDC_IBEAM, IDC_CROSS) have no color bitmap, only a
-    // 1bpp mask whose height is twice the cursor height: the top half holds
-    // each pixel's color (1 = black, 0 = white), the bottom half which
-    // pixels are drawn at all.
-    const bool monochrome = icon_info.hbmColor == NULL;
-    const HBITMAP source_bitmap = monochrome ? icon_info.hbmMask : icon_info.hbmColor;
-
-    int width = 0;
-    int height = 0;
-    std::vector<unsigned char> bits;
-    const bool ok = readBitmapTopDown32(source_bitmap, width, height, bits);
-    DeleteObject(icon_info.hbmColor);
-    DeleteObject(icon_info.hbmMask);
-    if (!ok) {
-        return false;
-    }
-
-    if (monochrome) {
-        const int icon_height = height / 2;
-        out_pixels.assign(
-            static_cast<std::size_t>(width) * static_cast<std::size_t>(icon_height) * 4, 0
-        );
-        for (int y = 0; y < icon_height; y++) {
-            for (int x = 0; x < width; x++) {
-                const std::size_t idx =
-                    (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + x) * 4;
-                const std::size_t visible_idx =
-                    idx + static_cast<std::size_t>(icon_height) * static_cast<std::size_t>(width) * 4;
-                if (bits[visible_idx] == 0) {
-                    continue; // transparent
-                }
-                const unsigned char color = bits[idx] != 0 ? 0 : 255;
-                out_pixels[idx + 0] = color;
-                out_pixels[idx + 1] = color;
-                out_pixels[idx + 2] = color;
-                out_pixels[idx + 3] = 255;
-            }
-        }
-        out_height = icon_height;
-    }
-    else {
-        // The DIB bytes are B,G,R,A; we want R,G,B,A.
-        for (int i = 0; i < width * height; i++) {
-            std::swap(
-                bits[static_cast<std::size_t>(i) * 4],
-                bits[static_cast<std::size_t>(i) * 4 + 2]
-            );
-        }
-        out_pixels = std::move(bits);
-        out_height = height;
-    }
-    out_width = width;
-    return true;
-#elif defined(__linux__)
-    // Linux/X11: the icons come from the active X cursor theme. Each type has
-    // a primary and a fallback cursor name because themes alias the classic X
-    // names and the modern CSS names differently; the first one the theme
-    // provides wins. XcursorGetTheme returns NULL when neither XCURSOR_THEME
-    // nor the Xcursor.theme resource is set, and Xcursor then falls back to
-    // its built-in "default" theme, so passing NULL through is fine.
-    const char* primary_name = nullptr;
-    const char* fallback_name = nullptr;
-    switch (type) {
-        case glvx::Cursor::Type::Arrow:                  primary_name = "left_ptr";          fallback_name = "default";     break;
-        case glvx::Cursor::Type::ArrowWait:              primary_name = "left_ptr_watch";    fallback_name = "progress";    break;
-        case glvx::Cursor::Type::Wait:                   primary_name = "watch";             fallback_name = "progress";    break;
-        case glvx::Cursor::Type::Text:                   primary_name = "xterm";             fallback_name = "ibeam";       break;
-        case glvx::Cursor::Type::Hand:                   primary_name = "hand2";             fallback_name = "pointer";     break;
-        case glvx::Cursor::Type::SizeHorizontal:
-        case glvx::Cursor::Type::SizeLeft:
-        case glvx::Cursor::Type::SizeRight:              primary_name = "sb_h_double_arrow"; fallback_name = "ew-resize";   break;
-        case glvx::Cursor::Type::SizeVertical:
-        case glvx::Cursor::Type::SizeTop:
-        case glvx::Cursor::Type::SizeBottom:             primary_name = "sb_v_double_arrow"; fallback_name = "ns-resize";   break;
-        // The diagonals have no reliable classic name across themes, so the
-        // CSS name (canonical in the freedesktop cursor naming spec) stands alone.
-        case glvx::Cursor::Type::SizeTopLeftBottomRight:
-        case glvx::Cursor::Type::SizeTopLeft:
-        case glvx::Cursor::Type::SizeBottomRight:        primary_name = "nwse-resize";       fallback_name = nullptr;       break;
-        case glvx::Cursor::Type::SizeBottomLeftTopRight:
-        case glvx::Cursor::Type::SizeBottomLeft:
-        case glvx::Cursor::Type::SizeTopRight:           primary_name = "nesw-resize";       fallback_name = nullptr;       break;
-        case glvx::Cursor::Type::SizeAll:                primary_name = "fleur";             fallback_name = "all-scroll";  break;
-        case glvx::Cursor::Type::Cross:                  primary_name = "crosshair";         fallback_name = "cross";       break;
-        case glvx::Cursor::Type::Help:                   primary_name = "question_arrow";    fallback_name = "help";        break;
-        case glvx::Cursor::Type::NotAllowed:             primary_name = "pirate";            fallback_name = "not-allowed"; break;
-        case glvx::Cursor::Type::TypeCount:              break; // sentinel, not a real cursor type
-    }
-    if (!primary_name) {
-        return false;
-    }
-
-    Display* display = XOpenDisplay(nullptr);
-    if (!display) {
-        return false;
-    }
-    const char* theme = XcursorGetTheme(display);
-    XcursorImage* image = XcursorLibraryLoadImage(primary_name, theme, 0);
-    if (!image && fallback_name != nullptr) {
-        image = XcursorLibraryLoadImage(fallback_name, theme, 0);
-    }
-    XCloseDisplay(display);
-    if (!image) {
-        return false;
-    }
-    out_hotspot_x = static_cast<int>(image->xhot);
-    out_hotspot_y = static_cast<int>(image->yhot);
-
-    // XcursorPixel is ARGB32 in native byte order; on the little-endian
-    // targets of this port that is B,G,R,A per pixel in memory, so swap R and
-    // B like the Win32 DIB path above.
-    const int width = static_cast<int>(image->width);
-    const int height = static_cast<int>(image->height);
-    out_pixels.assign(static_cast<std::size_t>(width) * static_cast<std::size_t>(height) * 4, 0);
-    const unsigned char* src = reinterpret_cast<const unsigned char*>(image->pixels);
-    for (int y = 0; y < height; y++) {
-        for (int x = 0; x < width; x++) {
-            const std::size_t idx = (static_cast<std::size_t>(y) * static_cast<std::size_t>(width) + x) * 4;
-            out_pixels[idx + 0] = src[idx + 0];
-            out_pixels[idx + 1] = src[idx + 1];
-            out_pixels[idx + 2] = src[idx + 2];
-            out_pixels[idx + 3] = src[idx + 3];
-            std::swap(out_pixels[idx + 0], out_pixels[idx + 2]);
-        }
-    }
-    XcursorImageDestroy(image);
-    out_width = width;
-    out_height = height;
-    return true;
-#else
-    (void)type;
-    return false;
-#endif
-}
-
 std::string Application::cursorDisplayName(glvx::Cursor::Type type) {
     const char* raw_name = "Unknown";
     switch (type) {
@@ -432,6 +183,7 @@ std::string Application::cursorDisplayName(glvx::Cursor::Type type) {
         case glvx::Cursor::Type::Cross:                    raw_name = "Cross"; break;
         case glvx::Cursor::Type::Help:                     raw_name = "Help"; break;
         case glvx::Cursor::Type::NotAllowed:               raw_name = "NotAllowed"; break;
+        case glvx::Cursor::Type::TypeCount:                break; // sentinel, not a real cursor type
     }
 
     // Insert a space before each capital except the first so the Text
@@ -859,37 +611,18 @@ void Application::setupCursorRow() {
     for (int i = 0; i < NUM_CURSOR_TYPES; i++) {
         const glvx::Cursor::Type type = static_cast<glvx::Cursor::Type>(i);
 
-#ifdef _WIN32
         m_cursor_active[i] = true;
-#else
-        // On non-Windows, only show cursors GLFW actually provides; the 3
-        // special types fall back to the arrow and would be misleading here.
-        m_cursor_active[i] = isGlfwStandardCursor(type);
-        if (!m_cursor_active[i]) {
-            continue;
-        }
-#endif
-
         m_cursor_types[i].loadFromSystem(type);
 
+        // The library loads the platform-native system cursor bitmap
+        // (Win32 resource / X cursor theme); the row just displays it.
         std::vector<unsigned char> pixels;
-        int icon_width = 0;
-        int icon_height = 0;
-        int hotspot_x = 0;
-        int hotspot_y = 0;
-        if (loadCursorIcon(type, pixels, icon_width, icon_height, hotspot_x, hotspot_y)) {
+        uint32_t icon_width = 0;
+        uint32_t icon_height = 0;
+        uint32_t hotspot_x = 0;
+        uint32_t hotspot_y = 0;
+        if (glvx::Cursor::loadSystemPixels(type, pixels, icon_width, icon_height, hotspot_x, hotspot_y)) {
             m_cursor_icons[i].create(icon_width, icon_height, pixels.data(), 4);
-#ifdef __linux__
-            // GLFW's X11 backend skips theme cursors when no theme is
-            // configured and has no font-cursor equivalent for the diagonal
-            // and not-allowed shapes, so build the hover cursor from the same
-            // icon pixels to keep it identical to what the tile displays.
-            m_cursor_types[i].loadFromPixels(
-                pixels.data(),
-                glvx::Vector2u(static_cast<unsigned>(icon_width), static_cast<unsigned>(icon_height)),
-                glvx::Vector2u(static_cast<unsigned>(hotspot_x), static_cast<unsigned>(hotspot_y))
-            );
-#endif
         }
 
         const float tile_x = CURSOR_ROW_X + display_index * (CURSOR_TILE_W + CURSOR_TILE_GAP);
@@ -928,8 +661,7 @@ void Application::setupCursorRow() {
         display_index++;
     }
 
-    m_arrow_cursor.loadFromSystem(glvx::Cursor::Type::Arrow);
-    m_window.setMouseCursor(m_arrow_cursor);
+    m_window.setMouseCursor(glvx::Cursor::Type::Arrow);
 }
 
 void Application::setupKeyboardShowcase() {
@@ -1278,11 +1010,6 @@ void Application::updateCursorRow() {
     }
 
     if (hovered != m_current_cursor_index) {
-        if (hovered == -1) {
-            m_window.setMouseCursor(m_arrow_cursor);
-        } else {
-            m_window.setMouseCursor(m_cursor_types[hovered]);
-        }
         m_current_cursor_index = hovered;
         for (int i = 0; i < NUM_CURSOR_TYPES; i++) {
             if (i == hovered) {
@@ -1290,6 +1017,15 @@ void Application::updateCursorRow() {
             } else {
                 m_cursor_tiles[i].setColor(glvx::Color(40, 40, 40));
             }
+        }
+
+        // The library turns each change into the two-step id sequence the X
+        // server needs to re-sync its sprite after a fast pointer burst
+        // (Window::setMouseCursor), so the sandbox only reports the hover.
+        if (hovered == -1) {
+            m_window.setMouseCursor(glvx::Cursor::Type::Arrow);
+        } else {
+            m_window.setMouseCursor(m_cursor_types[hovered]);
         }
     }
 }

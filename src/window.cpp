@@ -65,6 +65,14 @@ void Window::create(int width, int height, const char* title, int msaa_samples, 
     for (size_t i = 0; i < m_system_cursors.size(); ++i) {
         m_system_cursors[i].loadFromSystem(static_cast<Cursor::Type>(i));
     }
+#ifdef __linux__
+    // The intervening id for the cursor-change router (see setMouseCursor);
+    // Window-owned so it stays valid for the window's whole lifetime.
+    if (m_route_cursor) {
+        glfwDestroyCursor(m_route_cursor);
+    }
+    m_route_cursor = glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
+#endif
 
     glfwMakeContextCurrent(m_window);
 
@@ -227,10 +235,29 @@ bool Window::saveScreenshot(const std::string& file_path) const {
 }
 
 void Window::setMouseCursor(const Cursor& cursor) {
+    if (!m_window) {
+        return;
+    }
     if (cursor.m_glfw_cursor) {
+#ifdef __linux__
+        // On a change, send the Window-owned arrow immediately before the
+        // target: the server needs to see a different id go through right
+        // before the target or a post-burst change can be ignored. The pair
+        // is sent synchronously because a caller's Cursor may be destroyed
+        // between calls, so no cursor pointer can be held across frames.
+        // A null m_cursor_on_wire (first call, or after a reset to
+        // GLFW_CURSOR_NORMAL) also routes: the server may ignore the very
+        // first id it sees after a burst even across a reset.
+        if (m_route_cursor
+            && (!m_cursor_on_wire || cursor.m_glfw_cursor != m_cursor_on_wire)) {
+            glfwSetCursor(m_window, m_route_cursor);
+        }
+#endif
         glfwSetCursor(m_window, cursor.m_glfw_cursor);
+        m_cursor_on_wire = cursor.m_glfw_cursor;
     } else {
         glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        m_cursor_on_wire = nullptr;
     }
 }
 
@@ -486,6 +513,16 @@ void Window::close() {
         for (Cursor& system_cursor : m_system_cursors) {
             system_cursor.release();
         }
+#ifdef __linux__
+        // Destroyed here rather than in ~Window: a create→close→create cycle
+        // must not leak it, and the handle must be gone before any
+        // glfwTerminate() (which destroys all remaining cursors).
+        if (m_route_cursor) {
+            glfwDestroyCursor(m_route_cursor);
+            m_route_cursor = nullptr;
+        }
+#endif
+        m_cursor_on_wire = nullptr;
 
         glfwDestroyWindow(m_window);
         m_window = nullptr;
