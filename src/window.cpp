@@ -14,7 +14,6 @@
 #include "glvx/render_texture.h"
 #include <stdexcept>
 #include <utility>
-#include <filesystem>
 #ifdef _WIN32
 #include <GLFW/glfw3native.h>
 #endif

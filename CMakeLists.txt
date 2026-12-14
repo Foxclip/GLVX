@@ -2,6 +2,8 @@ cmake_minimum_required(VERSION 3.10)
 
 project(glvx LANGUAGES C CXX)
 set (CMAKE_CXX_STANDARD 20)
+# Emit compile_commands.json so clangd/editors get the right include paths
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE INTERNAL "" FORCE)
