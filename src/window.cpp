@@ -27,7 +27,7 @@ Window::~Window() {
     close();
 }
 
-void Window::create(int width, int height, const char* title, int msaa_samples, bool minimized) {
+void Window::create(int width, int height, const char* title, int msaa_samples, bool minimized, bool resizable) {
     START_TRY
     close();
 
@@ -44,6 +44,7 @@ void Window::create(int width, int height, const char* title, int msaa_samples, 
     // Keep single-sample: display() blits the offscreen texture here, and a
     // multisampled target rejects scaled blits (GL_INVALID_OPERATION). MSAA is done in the RenderTexture.
     glfwWindowHint(GLFW_SAMPLES, 0);
+    glfwWindowHint(GLFW_RESIZABLE, resizable ? GLFW_TRUE : GLFW_FALSE);
 #ifdef _WIN32
     if (minimized) {
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);

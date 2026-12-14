@@ -33,7 +33,9 @@ public:
         int height = DEFAULT_WINDOW_HEIGHT,
         const char* title = "GLVX window",
         int msaa_samples = 0,
-        bool minimized = false
+        bool minimized = false,
+        // false sets fixed PMin/PMax size hints; tiling WMs (i3) auto-float such windows
+        bool resizable = true
     );
     void close();
     bool isOpen() const;
