@@ -33,7 +33,9 @@ public:
         int height = DEFAULT_WINDOW_HEIGHT,
         const char* title = "GLVX window",
         int msaa_samples = 0,
-        bool minimized = false
+        bool minimized = false,
+        // false sets fixed PMin/PMax size hints; tiling WMs (i3) auto-float such windows
+        bool resizable = true
     );
     void close();
     bool isOpen() const;
@@ -72,13 +74,29 @@ private:
 
     std::array<Cursor, static_cast<size_t>(Cursor::Type::TypeCount)> m_system_cursors;
     GLFWwindow* m_window = nullptr;
+    // Linux/X11 cursor-change router (see setMouseCursor). After a fast
+    // pointer burst the X server can ignore a cursor change until a request
+    // with a different cursor id goes through right before it; each change
+    // therefore sends m_route_cursor (a Window-owned arrow, so always valid —
+    // a caller's Cursor may be destroyed between calls) immediately followed
+    // by the target. m_cursor_on_wire is only ever compared, never sent, since
+    // it may dangle. No-op on other platforms.
+    GLFWcursor* m_cursor_on_wire = nullptr;
+    GLFWcursor* m_route_cursor = nullptr;
     int m_current_width = 0;
     int m_current_height = 0;
     std::unique_ptr<Shader> m_default_shader_uptr = nullptr;
     std::unique_ptr<Shader> m_subpixel_shader_uptr = nullptr;
     std::unique_ptr<UniformBuffer> m_uniform_buffer_uptr = nullptr;
     int m_msaa_samples = 0;
-    // used when the window has no default framebuffer
+    // True for headless windows (--minimized / screenshot). On X11 a
+    // minimized/hidden window still keeps a non-zero default framebuffer, so
+    // the fb-size heuristic in syncOffscreenTexture() cannot detect headless
+    // mode there; we render to an offscreen FBO instead so readback never
+    // depends on glfwSwapBuffers actually presenting (it is a no-op for these
+    // windows, leaving GL_FRONT black).
+    bool m_headless = false;
+    // used when the window is headless or has no usable default framebuffer
     // (minimized or hidden window); null otherwise
     std::unique_ptr<RenderTexture> m_offscreen_texture_uptr = nullptr;
 

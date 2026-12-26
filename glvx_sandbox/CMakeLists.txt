@@ -1,6 +1,9 @@
 if(WIN32)
     add_executable(glvx_sandbox WIN32)
-    set_target_properties(glvx_sandbox PROPERTIES LINK_FLAGS "/ENTRY:mainCRTStartup")
+    if(MSVC)
+        # /ENTRY is MSVC linker syntax; MinGW's ld rejects it as an unknown input file
+        set_target_properties(glvx_sandbox PROPERTIES LINK_FLAGS "/ENTRY:mainCRTStartup")
+    endif()
 else()
     add_executable(glvx_sandbox)
 endif()

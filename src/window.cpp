@@ -13,7 +13,7 @@
 #include "glvx/mouse.h"
 #include "glvx/render_texture.h"
 #include <stdexcept>
-#include <filesystem>
+#include <utility>
 #ifdef _WIN32
 #include <GLFW/glfw3native.h>
 #endif
@@ -27,7 +27,7 @@ Window::~Window() {
     close();
 }
 
-void Window::create(int width, int height, const char* title, int msaa_samples, bool minimized) {
+void Window::create(int width, int height, const char* title, int msaa_samples, bool minimized, bool resizable) {
     START_TRY
     close();
 
@@ -38,10 +38,13 @@ void Window::create(int width, int height, const char* title, int msaa_samples, 
         m_glfw_initialized = true;
     }
 
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 4);
-    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 2);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MAJOR, 3);
+    glfwWindowHint(GLFW_CONTEXT_VERSION_MINOR, 3);
     glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
-    glfwWindowHint(GLFW_SAMPLES, msaa_samples);
+    // Keep single-sample: display() blits the offscreen texture here, and a
+    // multisampled target rejects scaled blits (GL_INVALID_OPERATION). MSAA is done in the RenderTexture.
+    glfwWindowHint(GLFW_SAMPLES, 0);
+    glfwWindowHint(GLFW_RESIZABLE, resizable ? GLFW_TRUE : GLFW_FALSE);
 #ifdef _WIN32
     if (minimized) {
         glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
@@ -62,6 +65,14 @@ void Window::create(int width, int height, const char* title, int msaa_samples, 
     for (size_t i = 0; i < m_system_cursors.size(); ++i) {
         m_system_cursors[i].loadFromSystem(static_cast<Cursor::Type>(i));
     }
+#ifdef __linux__
+    // The intervening id for the cursor-change router (see setMouseCursor);
+    // Window-owned so it stays valid for the window's whole lifetime.
+    if (m_route_cursor) {
+        glfwDestroyCursor(m_route_cursor);
+    }
+    m_route_cursor = glfwCreateStandardCursor(GLFW_ARROW_CURSOR);
+#endif
 
     glfwMakeContextCurrent(m_window);
 
@@ -70,6 +81,7 @@ void Window::create(int width, int height, const char* title, int msaa_samples, 
     // GLFW does not expose the default framebuffer sample count through
     // glfwGetWindowAttrib, so remember the requested count instead.
     m_msaa_samples = msaa_samples;
+    m_headless = minimized;
 
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(glfwGetProcAddress))) {
         glfwDestroyWindow(m_window);
@@ -165,13 +177,25 @@ void Window::display() const {
     if (!isOpen()) {
         return;
     }
-    if (m_offscreen_texture_uptr) {
-        // The window is minimized or hidden, so there is nothing to present;
-        // just resolve the offscreen texture if it uses MSAA.
-        m_offscreen_texture_uptr->display();
-    } else {
-        GL_CALL(glBindFramebuffer(GL_FRAMEBUFFER, 0));
-        glfwSwapBuffers(m_window);
+    // The render target is always the offscreen FBO; resolve its MSAA first.
+    m_offscreen_texture_uptr->display();
+    if (!m_headless) {
+        int fb_width = 0;
+        int fb_height = 0;
+        glfwGetFramebufferSize(m_window, &fb_width, &fb_height);
+        if (fb_width > 0 && fb_height > 0) {
+            // Visible window: present the FBO contents by blitting them into
+            // the default framebuffer, then swap. Reading GL_FRONT back from
+            // the default framebuffer is unreliable on X11 (it can return
+            // black), but the FBO read in readPixels() is not, and this keeps
+            // the window showing its content.
+            GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, m_offscreen_texture_uptr->getFBO()));
+            GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0));
+            GL_CALL(glBlitFramebuffer(0, 0, m_current_width, m_current_height, 0, 0, fb_width, fb_height, GL_COLOR_BUFFER_BIT, GL_NEAREST));
+            GL_CALL(glBindFramebuffer(GL_READ_FRAMEBUFFER, 0));
+            GL_CALL(glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0));
+            glfwSwapBuffers(m_window);
+        }
     }
 #ifndef NDEBUG
     // Per-frame GL error check (see glvx_common.h): drains the errors
@@ -211,10 +235,29 @@ bool Window::saveScreenshot(const std::string& file_path) const {
 }
 
 void Window::setMouseCursor(const Cursor& cursor) {
+    if (!m_window) {
+        return;
+    }
     if (cursor.m_glfw_cursor) {
+#ifdef __linux__
+        // On a change, send the Window-owned arrow immediately before the
+        // target: the server needs to see a different id go through right
+        // before the target or a post-burst change can be ignored. The pair
+        // is sent synchronously because a caller's Cursor may be destroyed
+        // between calls, so no cursor pointer can be held across frames.
+        // A null m_cursor_on_wire (first call, or after a reset to
+        // GLFW_CURSOR_NORMAL) also routes: the server may ignore the very
+        // first id it sees after a burst even across a reset.
+        if (m_route_cursor
+            && (!m_cursor_on_wire || cursor.m_glfw_cursor != m_cursor_on_wire)) {
+            glfwSetCursor(m_window, m_route_cursor);
+        }
+#endif
         glfwSetCursor(m_window, cursor.m_glfw_cursor);
+        m_cursor_on_wire = cursor.m_glfw_cursor;
     } else {
         glfwSetInputMode(m_window, GLFW_CURSOR, GLFW_CURSOR_NORMAL);
+        m_cursor_on_wire = nullptr;
     }
 }
 
@@ -311,19 +354,17 @@ unsigned int Window::getRenderTargetFbo() const {
 }
 
 void Window::syncOffscreenTexture() {
-    int fb_width = 0;
-    int fb_height = 0;
-    glfwGetFramebufferSize(m_window, &fb_width, &fb_height);
-    if (fb_width == 0 || fb_height == 0) {
-        // A minimized or hidden window has no default framebuffer, so render
-        // to an offscreen texture of the window's logical size instead.
-        if (!m_offscreen_texture_uptr) {
-            m_offscreen_texture_uptr = std::make_unique<RenderTexture>(m_current_width, m_current_height, m_msaa_samples);
-        } else {
-            m_offscreen_texture_uptr->resize(m_current_width, m_current_height, false);
-        }
-    } else if (m_offscreen_texture_uptr) {
-        m_offscreen_texture_uptr.reset();
+    // Always render to an offscreen texture of the window's logical size.
+    // This makes readPixels() swap-independent and reliable: on X11 a visible
+    // window's default framebuffer is not a dependable readback source
+    // (glfwSwapBuffers may not present the front buffer in a way glReadPixels
+    // sees, so reading GL_FRONT returns black). The offscreen FBO is the
+    // single source of truth for both display (blitted to the window in
+    // display()) and readback, for headless and visible windows alike.
+    if (!m_offscreen_texture_uptr) {
+        m_offscreen_texture_uptr = std::make_unique<RenderTexture>(m_current_width, m_current_height, m_msaa_samples);
+    } else {
+        m_offscreen_texture_uptr->resize(m_current_width, m_current_height, false);
     }
 }
 
@@ -472,6 +513,16 @@ void Window::close() {
         for (Cursor& system_cursor : m_system_cursors) {
             system_cursor.release();
         }
+#ifdef __linux__
+        // Destroyed here rather than in ~Window: a create→close→create cycle
+        // must not leak it, and the handle must be gone before any
+        // glfwTerminate() (which destroys all remaining cursors).
+        if (m_route_cursor) {
+            glfwDestroyCursor(m_route_cursor);
+            m_route_cursor = nullptr;
+        }
+#endif
+        m_cursor_on_wire = nullptr;
 
         glfwDestroyWindow(m_window);
         m_window = nullptr;

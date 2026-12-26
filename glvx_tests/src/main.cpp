@@ -32,7 +32,7 @@ int main(int argc, char* argv[]) {
     try {
 
         test::TestModule root("glvx tests", nullptr);
-        window.create(WINDOW_SIZE.x, WINDOW_SIZE.y, "glvx tests", 0, minimized);
+        window.create(WINDOW_SIZE.x, WINDOW_SIZE.y, "glvx tests", 0, minimized, false);
         auto basic_tests_module = root.addModule<BasicTestsModule>("Basic");
         auto float_rect_tests_module = root.addModule<FloatRectTestsModule>("FloatRect");
         auto shape_tests_module = root.addModule<ShapeTestsModule>("Shape", { basic_tests_module });

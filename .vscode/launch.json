@@ -35,6 +35,30 @@
       "cwd": "${workspaceFolder}",
       "environment": [],
       "preLaunchTask": "Build Sandbox Debug"
+    },
+    {
+      "name": "Tests (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/glvx_tests/glvx_tests",
+      "args": [],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "externalConsole": true,
+      "preLaunchTask": "Build Tests Linux"
+    },
+    {
+      "name": "Sandbox (Linux)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/build/glvx_sandbox/glvx_sandbox",
+      "args": [],
+      "stopAtEntry": false,
+      "cwd": "${workspaceFolder}",
+      "MIMode": "gdb",
+      "externalConsole": false,
+      "preLaunchTask": "Build Sandbox Linux"
     }
   ]
 }

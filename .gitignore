@@ -1,4 +1,6 @@
 .kilo/*
 !.kilo/rules/
 build/
+build-linux/
 tmp/
+.cache

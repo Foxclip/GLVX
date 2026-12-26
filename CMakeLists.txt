@@ -1,7 +1,9 @@
 cmake_minimum_required(VERSION 3.10)
 
-project(glvx LANGUAGES CXX)
+project(glvx LANGUAGES C CXX)
 set (CMAKE_CXX_STANDARD 20)
+# Emit compile_commands.json so clangd/editors get the right include paths
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 set(GLFW_BUILD_DOCS OFF CACHE INTERNAL "" FORCE)
 set(GLFW_BUILD_EXAMPLES OFF CACHE INTERNAL "" FORCE)
@@ -92,6 +94,10 @@ if(WIN32)
 else()
     find_package(OpenGL REQUIRED)
     target_link_libraries(${PROJECT_NAME} PUBLIC glfw PRIVATE OpenGL::GL)
+endif()
+if(LINUX)
+    # Cursor::loadSystemPixels reads icon bitmaps from the X cursor theme.
+    target_link_libraries(${PROJECT_NAME} PRIVATE Xcursor X11)
 endif()
 target_link_libraries(${PROJECT_NAME} PUBLIC glad)
 target_link_libraries(${PROJECT_NAME} PUBLIC glm::glm)

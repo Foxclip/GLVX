@@ -125,11 +125,11 @@ private:
     int m_button_press_count = 0;
 
     glvx::Cursor m_cursor_types[NUM_CURSOR_TYPES];
-    glvx::Cursor m_arrow_cursor;
     glvx::Texture m_cursor_icons[NUM_CURSOR_TYPES];
     glvx::Rectangle m_cursor_tiles[NUM_CURSOR_TYPES];
     glvx::Rectangle m_cursor_icon_rects[NUM_CURSOR_TYPES];
     glvx::Text m_cursor_labels[NUM_CURSOR_TYPES];
+    bool m_cursor_active[NUM_CURSOR_TYPES] = {};
     int m_current_cursor_index = -1;
     bool m_panning = false;
     glvx::Vector2i m_last_pan_pos{0, 0};
@@ -178,12 +178,6 @@ private:
     static std::string modifierNames(glvx::Modifier modifier);
     bool isMouseOverButton(const glvx::Vector2f& point_world) const;
     void setButtonLabel();
-    static bool loadCursorIcon(
-        glvx::Cursor::Type type,
-        std::vector<unsigned char>& out_pixels,
-        int& out_width,
-        int& out_height
-    );
     static std::string cursorDisplayName(glvx::Cursor::Type type);
     void render();
 };
